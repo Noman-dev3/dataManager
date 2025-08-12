@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
-import { downloadFile } from '@/lib/data-utils';
+import { Trash2, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -53,7 +52,6 @@ export function ResultsManager() {
   const [customSubject, setCustomSubject] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewData, setPreviewData] = useState('[]');
   const { toast } = useToast();
 
@@ -192,55 +190,6 @@ export function ResultsManager() {
     updatePreview(results);
   }, [results])
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result as string;
-        const importedData = JSON.parse(text);
-        if (!Array.isArray(importedData)) {
-            throw new Error("JSON is not an array.");
-        }
-        
-        const importedResults: Omit<Result, 'id'>[] = importedData.map((item: any) => ({
-            ...item
-        }));
-
-        for(const result of importedResults) {
-            const id = `${result.roll_number}-${result.session.split('-')[0]}`;
-            const resultRef = ref(db, `results/${id}`);
-            await set(resultRef, result);
-        }
-        
-        toast({
-            title: "Import Successful",
-            description: `${importedResults.length} results have been imported and saved to the database.`,
-        });
-      } catch (error) {
-        toast({
-            variant: "destructive",
-            title: "Import Failed",
-            description: error instanceof Error ? error.message : "Invalid JSON format.",
-        });
-      }
-    };
-    reader.readAsText(file);
-    if(fileInputRef.current) fileInputRef.current.value = "";
-  };
-  
-  const triggerImport = () => fileInputRef.current?.click();
-  const handleExport = () => {
-    if (results.length === 0) {
-      toast({ variant: 'destructive', title: "No data to export."});
-      return;
-    }
-    const dataToExport = results.map(({id, ...rest}) => rest); // Exclude ID from export
-    const jsonData = JSON.stringify(dataToExport, null, 2);
-    downloadFile({ data: jsonData, fileName: 'results.json', fileType: 'application/json' });
-  };
   const clearAll = async () => {
     const resultsRef = ref(db, 'results');
     try {
@@ -256,7 +205,7 @@ export function ResultsManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Results Data</CardTitle>
-        <CardDescription>Add, remove, import, and export result records for your 'results.json' file. Data is synced with Firebase.</CardDescription>
+        <CardDescription>Add, remove, and manage result records directly in the Firebase database.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -330,10 +279,7 @@ export function ResultsManager() {
             <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold">Compiled Results ({results.length})</h3>
                 <div className="flex gap-2 flex-wrap">
-                    <Button variant="outline" onClick={triggerImport}><Upload className="mr-2 h-4 w-4"/> Import JSON</Button>
-                    <Button onClick={handleExport}><Download className="mr-2 h-4 w-4"/> Export JSON</Button>
                     <Button variant="destructive" onClick={clearAll}><XCircle className="mr-2 h-4 w-4"/> Clear All</Button>
-                    <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".json" className="hidden" />
                 </div>
             </div>
             <div className="rounded-md border max-h-[400px] overflow-auto">

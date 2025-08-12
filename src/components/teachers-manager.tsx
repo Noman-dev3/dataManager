@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
-import { downloadFile, convertToCSV } from '@/lib/data-utils';
+import { Trash2, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -42,7 +41,6 @@ export function TeachersManager() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [newTeacher, setNewTeacher] = useState<Omit<Teacher, 'id'>>(initialTeacherState);
   const [isLoading, setIsLoading] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -114,66 +112,9 @@ export function TeachersManager() {
         });
     }
   };
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result as string;
-        const rows = text.split('\n').filter(row => row.trim() !== '');
-        if (rows.length < 2) throw new Error("CSV has no data rows.");
-
-        const header = rows[0].split(',').map(h => h.trim().replace(/"/g, ''));
-        const teacherKeys: (keyof Teacher)[] = ['id', 'name', 'contact', 'bio', 'experience', 'department', 'dateJoined', 'imageUrl'];
-        const isValidHeader = header.every(key => teacherKeys.includes(key as keyof Teacher));
-        if (!isValidHeader) throw new Error("CSV header does not match expected format.");
-
-        const importedTeachers: Teacher[] = rows.slice(1).map(row => {
-          const values = row.split(',');
-          const teacher = {} as Teacher;
-          header.forEach((key, index) => {
-            if (teacherKeys.includes(key as keyof Teacher)) {
-              teacher[key as keyof Teacher] = values[index]?.trim().replace(/"/g, '') || '';
-            }
-          });
-          return teacher;
-        });
-        
-        for (const teacher of importedTeachers) {
-            const id = teacher.id || `${Date.now()}`;
-            const teacherRef = ref(db, `teachers/${id}`);
-            await set(teacherRef, teacher);
-        }
-        
-        toast({
-            title: "Import Successful",
-            description: `${importedTeachers.length} teachers have been imported and saved to the database.`,
-        });
-      } catch (error) {
-         toast({
-            variant: "destructive",
-            title: "Import Failed",
-            description: error instanceof Error ? error.message : "An unknown error occurred during import.",
-        });
-      }
-    };
-    reader.readAsText(file);
-    if(fileInputRef.current) fileInputRef.current.value = "";
-  };
   
   const teacherHeaders = useMemo(() => Object.keys(initialTeacherState), []);
-  const triggerImport = () => fileInputRef.current?.click();
-  const handleExport = () => {
-    if (teachers.length === 0) {
-      toast({ variant: 'destructive', title: "No data to export."});
-      return;
-    }
-    const csvData = convertToCSV(teachers);
-    downloadFile({ data: csvData, fileName: 'teachers.csv', fileType: 'text/csv' });
-  };
+
   const clearAll = async () => {
     const teachersRef = ref(db, 'teachers');
     try {
@@ -225,7 +166,7 @@ export function TeachersManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Teacher Data</CardTitle>
-        <CardDescription>Add, remove, import, and export teacher records for your 'teachers.csv' file. Data is synced with Firebase.</CardDescription>
+        <CardDescription>Add, remove, and manage teacher records directly in the Firebase database.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
          <div>
@@ -247,10 +188,7 @@ export function TeachersManager() {
             <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold">Teacher List ({teachers.length})</h3>
                 <div className="flex gap-2">
-                    <Button variant="outline" onClick={triggerImport}><Upload className="mr-2 h-4 w-4"/> Import CSV</Button>
-                    <Button onClick={handleExport}><Download className="mr-2 h-4 w-4"/> Export CSV</Button>
                     <Button variant="destructive" onClick={clearAll}><XCircle className="mr-2 h-4 w-4"/> Clear All</Button>
-                    <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".csv" className="hidden" />
                 </div>
             </div>
             <div className="rounded-md border max-h-[400px] overflow-auto">

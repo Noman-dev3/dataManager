@@ -6,8 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
-import { downloadFile, convertToCSV } from '@/lib/data-utils';
+import { Trash2, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { db } from '@/lib/firebase';
@@ -44,7 +43,6 @@ export function StudentsManager() {
   const [newStudent, setNewStudent] = useState<Omit<Student, 'id' | 'Date_Added'>>(initialStudentState);
   const [rollNumber, setRollNumber] = useState('');
   const [isLoading, setIsLoading] = useState(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
   useEffect(() => {
@@ -122,69 +120,9 @@ export function StudentsManager() {
         });
     }
   };
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result as string;
-        const rows = text.split('\n').filter(row => row.trim() !== '');
-        if (rows.length < 2) throw new Error("CSV has no data rows.");
-        
-        const header = rows[0].split(',').map(h => h.trim().replace(/"/g, ''));
-        const studentKeys: (keyof Student)[] = ['id', 'Name', 'Gender', 'Date_Added', 'Class', 'Section', 'Contact', 'Address', 'Fee_Slip_Path'];
-
-        const importedStudents: Omit<Student, 'id'>[] = rows.slice(1).map(row => {
-          const values = row.split(',');
-          const student = {} as Omit<Student, 'id'>;
-          let id = '';
-          header.forEach((key, index) => {
-            const value = values[index]?.trim().replace(/"/g, '') || '';
-            if (key === 'id' || key === 'RollNumber') {
-              id = value;
-            } else if (studentKeys.includes(key as any)) {
-              (student as any)[key] = value;
-            }
-          });
-          return { student, id };
-        }).filter(item => item.id).map(({student, id}) => ({...student, id}));
-        
-        for (const student of importedStudents) {
-          const { id, ...studentData } = student as any;
-          const studentRef = ref(db, `students/${id}`);
-          await set(studentRef, studentData);
-        }
-
-        toast({
-            title: "Import Successful",
-            description: `${importedStudents.length} students have been imported and saved to the database.`,
-        });
-      } catch (error) {
-        toast({
-            variant: "destructive",
-            title: "Import Failed",
-            description: error instanceof Error ? error.message : "An unknown error occurred during import.",
-        });
-      }
-    };
-    reader.readAsText(file);
-    if(fileInputRef.current) fileInputRef.current.value = "";
-  };
   
   const studentHeaders = ['Name', 'Gender', 'Class', 'Section', 'Contact', 'Address', 'Fee_Slip_Path'];
 
-  const triggerImport = () => fileInputRef.current?.click();
-  const handleExport = () => {
-    if (students.length === 0) {
-      toast({ variant: 'destructive', title: "No data to export."});
-      return;
-    }
-    const csvData = convertToCSV(students.map(({id, ...rest}) => ({RollNumber: id, ...rest}))); 
-    downloadFile({ data: csvData, fileName: 'students.csv', fileType: 'text/csv' });
-  };
   const clearAll = async () => {
     const studentsRef = ref(db, 'students');
     try {
@@ -243,7 +181,7 @@ export function StudentsManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Student Data</CardTitle>
-        <CardDescription>Add, remove, import, and export student records for your 'students.csv' file. Data is synced with Firebase.</CardDescription>
+        <CardDescription>Add, remove, and manage student records directly in the Firebase database.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
         <div>
@@ -269,10 +207,7 @@ export function StudentsManager() {
             <div className="flex items-center justify-between mb-4">
                 <h3 className="text-lg font-semibold">Student List ({students.length})</h3>
                 <div className="flex gap-2">
-                    <Button variant="outline" onClick={triggerImport}><Upload className="mr-2 h-4 w-4"/> Import CSV</Button>
-                    <Button onClick={handleExport}><Download className="mr-2 h-4 w-4"/> Export CSV</Button>
                     <Button variant="destructive" onClick={clearAll}><XCircle className="mr-2 h-4 w-4"/> Clear All</Button>
-                    <input type="file" ref={fileInputRef} onChange={handleFileChange} accept=".csv" className="hidden" />
                 </div>
             </div>
             <div className="rounded-md border max-h-[400px] overflow-auto">
