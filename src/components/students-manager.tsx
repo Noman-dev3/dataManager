@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useRef, ChangeEvent, useMemo, useCallback } from 'react';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { useState, useRef, ChangeEvent, useMemo } from 'react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
 import { downloadFile, convertToCSV } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
 interface Student {
   id: string;
@@ -28,6 +29,10 @@ const initialStudentState: Student = {
     rollNumber: '', parentContact: '', address: '', photoPath: ''
 };
 
+const classOptions = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
+const genderOptions = ["Male", "Female", "Other"];
+const sectionOptions = ["A", "B", "C", "D"];
+
 export function StudentsManager() {
   const [students, setStudents] = useState<Student[]>([]);
   const [newStudent, setNewStudent] = useState<Student>(initialStudentState);
@@ -36,6 +41,10 @@ export function StudentsManager() {
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    setNewStudent(prev => ({ ...prev, [name]: value }));
+  };
+
+   const handleSelectChange = (name: keyof Student) => (value: string) => {
     setNewStudent(prev => ({ ...prev, [name]: value }));
   };
 
@@ -121,6 +130,50 @@ export function StudentsManager() {
     setStudents([]);
     toast({ title: "All student data cleared." });
   };
+  
+  const renderInputField = (header: string) => {
+    const key = header as keyof Student;
+    if (key === 'className') {
+      return (
+        <Select name={key} value={newStudent[key]} onValueChange={handleSelectChange(key)}>
+          <SelectTrigger id={`student-${key}`}><SelectValue placeholder="Select class..." /></SelectTrigger>
+          <SelectContent>
+            {classOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      );
+    }
+    if (key === 'gender') {
+        return (
+            <Select name={key} value={newStudent[key]} onValueChange={handleSelectChange(key)}>
+                <SelectTrigger id={`student-${key}`}><SelectValue placeholder="Select gender..." /></SelectTrigger>
+                <SelectContent>
+                    {genderOptions.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                </SelectContent>
+            </Select>
+        );
+    }
+    if (key === 'section') {
+        return (
+            <Select name={key} value={newStudent[key]} onValueChange={handleSelectChange(key)}>
+                <SelectTrigger id={`student-${key}`}><SelectValue placeholder="Select section..." /></SelectTrigger>
+                <SelectContent>
+                    {sectionOptions.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                </SelectContent>
+            </Select>
+        );
+    }
+    return (
+        <Input
+            id={`student-${header}`}
+            name={header}
+            value={newStudent[header as keyof Student]}
+            onChange={handleInputChange}
+            placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
+            type={header === 'dateOfBirth' ? 'date' : 'text'}
+        />
+    )
+  }
 
   return (
     <Card className="shadow-lg">
@@ -135,13 +188,7 @@ export function StudentsManager() {
             {studentHeaders.map(header => (
               <div key={header} className="space-y-2">
                 <Label htmlFor={`student-${header}`}>{header.replace(/([A-Z])/g, ' $1').trim()}</Label>
-                <Input
-                  id={`student-${header}`}
-                  name={header}
-                  value={newStudent[header as keyof Student]}
-                  onChange={handleInputChange}
-                  placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
-                />
+                {renderInputField(header)}
               </div>
             ))}
           </div>

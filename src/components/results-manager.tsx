@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, ChangeEvent, useMemo, useEffect } from 'react';
+import { useState, useRef, ChangeEvent, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
 import { downloadFile } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 
 interface Subjects {
   [key: string]: number;
@@ -28,6 +29,11 @@ interface Result {
   grade: string;
   date_created: string;
 }
+
+const currentYear = new Date().getFullYear();
+const sessionOptions = Array.from({ length: 5 }, (_, i) => `${currentYear - i}-${currentYear - i + 1}`);
+const classOptions = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
+
 
 const initialStudentInfo = {
   student_name: '',
@@ -50,6 +56,10 @@ export function ResultsManager() {
 
   const handleStudentInfoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
+    setStudentInfo(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSelectChange = (name: 'class' | 'session') => (value: string) => {
     setStudentInfo(prev => ({ ...prev, [name]: value }));
   };
   
@@ -111,7 +121,6 @@ export function ResultsManager() {
       id: `${studentInfo.roll_number}-${Date.now()}`,
       ...studentInfo,
       subjects,
-      total_marks,
       max_marks: Object.keys(subjects).length * (Number(studentInfo.max_marks) || 100),
       percentage,
       grade,
@@ -222,11 +231,21 @@ export function ResultsManager() {
               </div>
               <div className="space-y-2">
                   <Label htmlFor="class">Class</Label>
-                  <Input id="class" name="class" value={studentInfo.class} onChange={handleStudentInfoChange} />
+                  <Select name="class" value={studentInfo.class} onValueChange={handleSelectChange('class')}>
+                      <SelectTrigger id="class"><SelectValue placeholder="Select class..." /></SelectTrigger>
+                      <SelectContent>
+                          {classOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                      </SelectContent>
+                  </Select>
               </div>
               <div className="space-y-2">
                   <Label htmlFor="session">Session</Label>
-                  <Input id="session" name="session" value={studentInfo.session} onChange={handleStudentInfoChange} />
+                   <Select name="session" value={studentInfo.session} onValueChange={handleSelectChange('session')}>
+                      <SelectTrigger id="session"><SelectValue placeholder="Select session..." /></SelectTrigger>
+                      <SelectContent>
+                          {sessionOptions.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
+                      </SelectContent>
+                  </Select>
               </div>
             </div>
             

@@ -10,6 +10,8 @@ import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
 import { downloadFile, convertToCSV } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+
 
 interface Teacher {
   id: string;
@@ -33,6 +35,10 @@ const initialTeacherState: Teacher = {
     dateJoined: '', profileImagePath: ''
 };
 
+const departmentOptions = ["Science", "Arts", "Commerce", "Physical Education", "Administration"];
+const roleOptions = ["Principal", "Vice Principal", "Head of Department", "Teacher", "Assistant Teacher", "Librarian", "Accountant"];
+
+
 export function TeachersManager() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [newTeacher, setNewTeacher] = useState<Teacher>(initialTeacherState);
@@ -41,6 +47,10 @@ export function TeachersManager() {
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
+    setNewTeacher(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSelectChange = (name: keyof Teacher) => (value: string) => {
     setNewTeacher(prev => ({ ...prev, [name]: value }));
   };
 
@@ -126,6 +136,52 @@ export function TeachersManager() {
     toast({ title: "All teacher data cleared." });
   };
 
+  const renderInputField = (header: string) => {
+    const key = header as keyof Teacher;
+    if (key === 'bio') {
+      return (
+        <Textarea
+          id={`teacher-${header}`}
+          name={header}
+          value={newTeacher[header as keyof Teacher]}
+          onChange={handleInputChange}
+          placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
+          className="h-10"
+        />
+      );
+    }
+    if (key === 'department') {
+        return (
+            <Select name={key} value={newTeacher[key]} onValueChange={handleSelectChange(key)}>
+                <SelectTrigger id={`teacher-${key}`}><SelectValue placeholder="Select department..." /></SelectTrigger>
+                <SelectContent>
+                    {departmentOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+                </SelectContent>
+            </Select>
+        );
+    }
+    if (key === 'role') {
+        return (
+            <Select name={key} value={newTeacher[key]} onValueChange={handleSelectChange(key)}>
+                <SelectTrigger id={`teacher-${key}`}><SelectValue placeholder="Select role..." /></SelectTrigger>
+                <SelectContent>
+                    {roleOptions.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                </SelectContent>
+            </Select>
+        );
+    }
+    return (
+      <Input
+        id={`teacher-${header}`}
+        name={header}
+        value={newTeacher[header as keyof Teacher]}
+        onChange={handleInputChange}
+        placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
+        type={key === 'dateJoined' ? 'date' : key === 'email' ? 'email' : 'text'}
+      />
+    );
+  };
+
 
   return (
     <Card className="shadow-lg">
@@ -140,24 +196,7 @@ export function TeachersManager() {
             {teacherHeaders.map(header => (
               <div key={header} className="space-y-2">
                 <Label htmlFor={`teacher-${header}`}>{header.replace(/([A-Z])/g, ' $1').trim()}</Label>
-                {header === 'bio' ? (
-                  <Textarea
-                    id={`teacher-${header}`}
-                    name={header}
-                    value={newTeacher[header as keyof Teacher]}
-                    onChange={handleInputChange}
-                    placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
-                    className="h-10"
-                  />
-                ) : (
-                  <Input
-                    id={`teacher-${header}`}
-                    name={header}
-                    value={newTeacher[header as keyof Teacher]}
-                    onChange={handleInputChange}
-                    placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
-                  />
-                )}
+                {renderInputField(header)}
               </div>
             ))}
           </div>
