@@ -18,28 +18,25 @@ import { ref, onValue, set, remove } from 'firebase/database';
 interface Teacher {
   id: string;
   name: string;
-  email: string;
   contact: string;
-  salary: string;
-  role: string;
   bio: string;
-  experienceYears: string;
+  experience: string;
   department: string;
-  subject: string;
-  qualification: string;
   dateJoined: string;
-  profileImagePath: string;
+  imageUrl: string;
 }
 
 const initialTeacherState: Omit<Teacher, 'id'> = {
-    name: '', email: '', contact: '', salary: '', role: '', bio: '',
-    experienceYears: '', department: '', subject: '', qualification: '',
-    dateJoined: '', profileImagePath: ''
+    name: '',
+    contact: '',
+    bio: '',
+    experience: '',
+    department: '',
+    dateJoined: '',
+    imageUrl: ''
 };
 
-const departmentOptions = ["Science", "Arts", "Commerce", "Physical Education", "Administration"];
-const roleOptions = ["Principal", "Vice Principal", "Head of Department", "Teacher", "Assistant Teacher", "Librarian", "Accountant"];
-
+const departmentOptions = ["Science", "Arts", "Commerce", "Physical Education", "Administration", "English"];
 
 export function TeachersManager() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
@@ -74,17 +71,17 @@ export function TeachersManager() {
   };
 
   const handleAddTeacher = async () => {
-    if (!newTeacher.name || !newTeacher.role || !newTeacher.subject) {
+    if (!newTeacher.name || !newTeacher.department) {
       toast({
         variant: "destructive",
         title: "Missing Fields",
-        description: "Please fill in at least Name, Role, and Subject.",
+        description: "Please fill in at least Name and Department.",
       });
       return;
     }
 
-    const id = newTeacher.email || `${Date.now()}`;
-    const teacherRef = ref(db, `teachers/${id.replace(/[.#$[\]]/g, '_')}`); // Sanitize email for key
+    const id = `${Date.now()}`;
+    const teacherRef = ref(db, `teachers/${id}`);
 
     try {
       await set(teacherRef, newTeacher);
@@ -130,7 +127,7 @@ export function TeachersManager() {
         if (rows.length < 2) throw new Error("CSV has no data rows.");
 
         const header = rows[0].split(',').map(h => h.trim().replace(/"/g, ''));
-        const teacherKeys: (keyof Teacher)[] = ['id', 'name', 'email', 'contact', 'salary', 'role', 'bio', 'experienceYears', 'department', 'subject', 'qualification', 'dateJoined', 'profileImagePath'];
+        const teacherKeys: (keyof Teacher)[] = ['id', 'name', 'contact', 'bio', 'experience', 'department', 'dateJoined', 'imageUrl'];
         const isValidHeader = header.every(key => teacherKeys.includes(key as keyof Teacher));
         if (!isValidHeader) throw new Error("CSV header does not match expected format.");
 
@@ -146,7 +143,7 @@ export function TeachersManager() {
         });
         
         for (const teacher of importedTeachers) {
-            const id = teacher.id || teacher.email.replace(/[.#$[\]]/g, '_');
+            const id = teacher.id || `${Date.now()}`;
             const teacherRef = ref(db, `teachers/${id}`);
             await set(teacherRef, teacher);
         }
@@ -174,7 +171,7 @@ export function TeachersManager() {
       toast({ variant: 'destructive', title: "No data to export."});
       return;
     }
-    const csvData = convertToCSV(teachers.map(({ id, ...rest}) => rest));
+    const csvData = convertToCSV(teachers);
     downloadFile({ data: csvData, fileName: 'teachers.csv', fileType: 'text/csv' });
   };
   const clearAll = async () => {
@@ -189,13 +186,12 @@ export function TeachersManager() {
 
   const renderInputField = (header: string) => {
     const key = header as keyof Omit<Teacher, 'id'>;
-    const teacherKey = header as keyof Teacher;
     if (key === 'bio') {
       return (
         <Textarea
           id={`teacher-${header}`}
           name={header}
-          value={newTeacher[teacherKey]}
+          value={newTeacher[key]}
           onChange={handleInputChange}
           placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
           className="h-10"
@@ -212,24 +208,14 @@ export function TeachersManager() {
             </Select>
         );
     }
-    if (key === 'role') {
-        return (
-            <Select name={key} value={newTeacher[key]} onValueChange={handleSelectChange(key)}>
-                <SelectTrigger id={`teacher-${key}`}><SelectValue placeholder="Select role..." /></SelectTrigger>
-                <SelectContent>
-                    {roleOptions.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}
-                </SelectContent>
-            </Select>
-        );
-    }
     return (
       <Input
         id={`teacher-${header}`}
         name={header}
-        value={newTeacher[teacherKey]}
+        value={newTeacher[key]}
         onChange={handleInputChange}
         placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
-        type={key === 'dateJoined' ? 'date' : key === 'email' ? 'email' : 'text'}
+        type={key === 'dateJoined' ? 'date' : 'text'}
       />
     );
   };
@@ -271,7 +257,7 @@ export function TeachersManager() {
                 <Table>
                     <TableHeader className="sticky top-0 bg-secondary">
                         <TableRow>
-                            {['id',...teacherHeaders].map(header => <TableHead key={header}>{header}</TableHead>)}
+                            {['id',...teacherHeaders].map(header => <TableHead key={header}>{header.replace(/([A-Z])/g, ' $1').trim()}</TableHead>)}
                             <TableHead>Actions</TableHead>
                         </TableRow>
                     </TableHeader>
@@ -280,7 +266,14 @@ export function TeachersManager() {
                             <TableRow><TableCell colSpan={teacherHeaders.length + 2} className="text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></TableCell></TableRow>
                         ) : teachers.length > 0 ? teachers.map((teacher) => (
                         <TableRow key={teacher.id}>
-                            {[...Object.keys(teacher)].map(header => <TableCell key={header} className="max-w-[150px] truncate">{teacher[header as keyof Teacher]}</TableCell>)}
+                            <TableCell className="max-w-[100px] truncate" title={teacher.id}>{teacher.id}</TableCell>
+                            <TableCell>{teacher.name}</TableCell>
+                            <TableCell>{teacher.contact}</TableCell>
+                            <TableCell className="max-w-[150px] truncate" title={teacher.bio}>{teacher.bio}</TableCell>
+                            <TableCell>{teacher.experience}</TableCell>
+                            <TableCell>{teacher.department}</TableCell>
+                            <TableCell>{teacher.dateJoined}</TableCell>
+                            <TableCell className="max-w-[150px] truncate" title={teacher.imageUrl}>{teacher.imageUrl}</TableCell>
                             <TableCell>
                                 <Button variant="ghost" size="icon" onClick={() => handleRemoveTeacher(teacher.id)}>
                                     <Trash2 className="h-4 w-4 text-destructive" />
