@@ -6,11 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
+import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { downloadFile } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { db } from '@/lib/firebase';
+import { ref, onValue, set, remove } from 'firebase/database';
 
 interface Subjects {
   [key: string]: number;
@@ -49,10 +51,27 @@ export function ResultsManager() {
   const [studentInfo, setStudentInfo] = useState(initialStudentInfo);
   const [subjects, setSubjects] = useState<Subjects>({ Mathematics: 0 });
   const [customSubject, setCustomSubject] = useState('');
+  const [isLoading, setIsLoading] = useState(true);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previewData, setPreviewData] = useState('[]');
   const { toast } = useToast();
+
+  useEffect(() => {
+    const resultsRef = ref(db, 'results');
+    const unsubscribe = onValue(resultsRef, (snapshot) => {
+        const data = snapshot.val();
+        const loadedResults: Result[] = data ? Object.entries(data).map(([id, value]) => ({ id, ...(value as Omit<Result, 'id'>)})) : [];
+        setResults(loadedResults);
+        setIsLoading(false);
+    }, (error) => {
+        console.error(error);
+        toast({ variant: 'destructive', title: 'Error fetching results', description: error.message });
+        setIsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [toast]);
 
   const handleStudentInfoChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
@@ -100,7 +119,7 @@ export function ResultsManager() {
       return { total_marks, percentage, grade };
   }
 
-  const handleAddResult = () => {
+  const handleAddResult = async () => {
     if (!studentInfo.student_name || !studentInfo.roll_number || !studentInfo.class) {
       toast({
         variant: "destructive",
@@ -117,8 +136,9 @@ export function ResultsManager() {
 
     const { total_marks, percentage, grade } = calculateResult(subjects, Number(studentInfo.max_marks) || 100);
 
-    const newResult: Result = {
-      id: `${studentInfo.roll_number}-${Date.now()}`,
+    const id = `${studentInfo.roll_number}-${studentInfo.session.split('-')[0]}`;
+
+    const newResult: Omit<Result, 'id'> = {
       ...studentInfo,
       subjects,
       max_marks: Object.keys(subjects).length * (Number(studentInfo.max_marks) || 100),
@@ -126,28 +146,41 @@ export function ResultsManager() {
       grade,
       date_created: new Date().toISOString(),
     };
+    
+    const resultRef = ref(db, `results/${id}`);
+    try {
+        await set(resultRef, newResult);
+        // Reset form
+        setStudentInfo(initialStudentInfo);
+        setSubjects({ Mathematics: 0 });
 
-    const updatedResults = [...results, newResult];
-    setResults(updatedResults);
-    updatePreview(updatedResults);
-
-    // Reset form
-    setStudentInfo(initialStudentInfo);
-    setSubjects({ Mathematics: 0 });
-
-    toast({
-      title: "Result Added",
-      description: `Result for ${newResult.student_name} has been added.`,
-    });
+        toast({
+          title: "Result Added",
+          description: `Result for ${newResult.student_name} has been saved to the database.`,
+        });
+    } catch(error) {
+       toast({
+        variant: "destructive",
+        title: "Failed to add result",
+        description: error instanceof Error ? error.message : "An unknown error occurred.",
+      });
+    }
   };
 
-  const handleRemoveResult = (id: string) => {
-    const updatedResults = results.filter((r) => r.id !== id);
-    setResults(updatedResults);
-    updatePreview(updatedResults);
-    toast({
-      title: "Result Removed",
-    });
+  const handleRemoveResult = async (id: string) => {
+    const resultRef = ref(db, `results/${id}`);
+    try {
+        await remove(resultRef);
+        toast({
+          title: "Result Removed",
+        });
+    } catch (error) {
+        toast({
+            variant: "destructive",
+            title: "Failed to remove result",
+            description: error instanceof Error ? error.message : "An unknown error occurred.",
+        });
+    }
   };
 
   const updatePreview = (data: Result[]) => {
@@ -164,7 +197,7 @@ export function ResultsManager() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const text = event.target?.result as string;
         const importedData = JSON.parse(text);
@@ -172,15 +205,19 @@ export function ResultsManager() {
             throw new Error("JSON is not an array.");
         }
         
-        const importedResults: Result[] = importedData.map((item: any, index: number) => ({
-            ...item,
-            id: `${item.roll_number}-${Date.now()}-${index}`
+        const importedResults: Omit<Result, 'id'>[] = importedData.map((item: any) => ({
+            ...item
         }));
+
+        for(const result of importedResults) {
+            const id = `${result.roll_number}-${result.session.split('-')[0]}`;
+            const resultRef = ref(db, `results/${id}`);
+            await set(resultRef, result);
+        }
         
-        setResults(importedResults);
         toast({
             title: "Import Successful",
-            description: `${importedResults.length} results have been imported.`,
+            description: `${importedResults.length} results have been imported and saved to the database.`,
         });
       } catch (error) {
         toast({
@@ -204,9 +241,14 @@ export function ResultsManager() {
     const jsonData = JSON.stringify(dataToExport, null, 2);
     downloadFile({ data: jsonData, fileName: 'results.json', fileType: 'application/json' });
   };
-  const clearAll = () => {
-    setResults([]);
-    toast({ title: "All result data cleared." });
+  const clearAll = async () => {
+    const resultsRef = ref(db, 'results');
+    try {
+        await remove(resultsRef);
+        toast({ title: "All result data cleared from the database." });
+    } catch (error) {
+        toast({ variant: 'destructive', title: 'Failed to clear results.', description: error instanceof Error ? error.message : 'An unknown error occurred.' });
+    }
   };
 
 
@@ -214,7 +256,7 @@ export function ResultsManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Results Data</CardTitle>
-        <CardDescription>Add, remove, import, and export result records for your 'results.json' file.</CardDescription>
+        <CardDescription>Add, remove, import, and export result records for your 'results.json' file. Data is synced with Firebase.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -308,7 +350,9 @@ export function ResultsManager() {
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {results.length > 0 ? results.map((result) => (
+                        {isLoading ? (
+                            <TableRow><TableCell colSpan={7} className="text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></TableCell></TableRow>
+                        ) : results.length > 0 ? results.map((result) => (
                         <TableRow key={result.id}>
                             <TableCell>{result.student_name}</TableCell>
                             <TableCell>{result.roll_number}</TableCell>
@@ -322,7 +366,7 @@ export function ResultsManager() {
                                 </Button>
                             </TableCell>
                         </TableRow>
-                        )) : <TableRow><TableCell colSpan={7} className="text-center">No results compiled yet.</TableCell></TableRow>}
+                        )) : <TableRow><TableCell colSpan={7} className="text-center">No results found in the database.</TableCell></TableRow>}
                     </TableBody>
                 </Table>
             </div>

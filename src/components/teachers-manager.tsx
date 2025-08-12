@@ -1,16 +1,18 @@
 "use client";
 
-import { useState, useRef, ChangeEvent, useMemo } from 'react';
+import { useState, useRef, ChangeEvent, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
+import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { downloadFile, convertToCSV } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { db } from '@/lib/firebase';
+import { ref, onValue, set, remove } from 'firebase/database';
 
 
 interface Teacher {
@@ -29,8 +31,8 @@ interface Teacher {
   profileImagePath: string;
 }
 
-const initialTeacherState: Teacher = {
-    id: '', name: '', email: '', contact: '', salary: '', role: '', bio: '',
+const initialTeacherState: Omit<Teacher, 'id'> = {
+    name: '', email: '', contact: '', salary: '', role: '', bio: '',
     experienceYears: '', department: '', subject: '', qualification: '',
     dateJoined: '', profileImagePath: ''
 };
@@ -41,41 +43,79 @@ const roleOptions = ["Principal", "Vice Principal", "Head of Department", "Teach
 
 export function TeachersManager() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
-  const [newTeacher, setNewTeacher] = useState<Teacher>(initialTeacherState);
+  const [newTeacher, setNewTeacher] = useState<Omit<Teacher, 'id'>>(initialTeacherState);
+  const [isLoading, setIsLoading] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    const teachersRef = ref(db, 'teachers');
+    const unsubscribe = onValue(teachersRef, (snapshot) => {
+      const data = snapshot.val();
+      const loadedTeachers: Teacher[] = data ? Object.entries(data).map(([id, value]) => ({ id, ...(value as Omit<Teacher, 'id'>) })) : [];
+      setTeachers(loadedTeachers);
+      setIsLoading(false);
+    }, (error) => {
+      console.error(error);
+      toast({ variant: 'destructive', title: 'Error fetching teachers', description: error.message });
+      setIsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [toast]);
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
     setNewTeacher(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleSelectChange = (name: keyof Teacher) => (value: string) => {
+  const handleSelectChange = (name: keyof Omit<Teacher, 'id'>) => (value: string) => {
     setNewTeacher(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleAddTeacher = () => {
-    if (!newTeacher.id || !newTeacher.name || !newTeacher.role || !newTeacher.subject) {
+  const handleAddTeacher = async () => {
+    if (!newTeacher.name || !newTeacher.role || !newTeacher.subject) {
       toast({
         variant: "destructive",
         title: "Missing Fields",
-        description: "Please fill in at least ID, Name, Role, and Subject.",
+        description: "Please fill in at least Name, Role, and Subject.",
       });
       return;
     }
-    setTeachers(prev => [...prev, newTeacher]);
-    setNewTeacher(initialTeacherState);
-    toast({
-      title: "Teacher Added",
-      description: `${newTeacher.name} has been added to the list.`,
-    });
+
+    const id = newTeacher.email || `${Date.now()}`;
+    const teacherRef = ref(db, `teachers/${id.replace(/[.#$[\]]/g, '_')}`); // Sanitize email for key
+
+    try {
+      await set(teacherRef, newTeacher);
+      setNewTeacher(initialTeacherState);
+      toast({
+        title: "Teacher Added",
+        description: `${newTeacher.name} has been added to the database.`,
+      });
+    } catch(error) {
+       toast({
+        variant: "destructive",
+        title: "Failed to add teacher",
+        description: error instanceof Error ? error.message : "An unknown error occurred.",
+      });
+    }
   };
 
-  const handleRemoveTeacher = (id: string) => {
-    setTeachers(prev => prev.filter(t => t.id !== id));
-     toast({
-      title: "Teacher Removed",
-    });
+  const handleRemoveTeacher = async (id: string) => {
+    const teacherRef = ref(db, `teachers/${id}`);
+    try {
+        await remove(teacherRef);
+        toast({
+          title: "Teacher Removed",
+        });
+    } catch(error) {
+        toast({
+            variant: "destructive",
+            title: "Failed to remove teacher",
+            description: error instanceof Error ? error.message : "An unknown error occurred.",
+        });
+    }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -83,31 +123,37 @@ export function TeachersManager() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const text = event.target?.result as string;
         const rows = text.split('\n').filter(row => row.trim() !== '');
         if (rows.length < 2) throw new Error("CSV has no data rows.");
 
         const header = rows[0].split(',').map(h => h.trim().replace(/"/g, ''));
-        const teacherKeys = Object.keys(initialTeacherState);
-        const isValidHeader = teacherKeys.every(key => header.includes(key));
+        const teacherKeys: (keyof Teacher)[] = ['id', 'name', 'email', 'contact', 'salary', 'role', 'bio', 'experienceYears', 'department', 'subject', 'qualification', 'dateJoined', 'profileImagePath'];
+        const isValidHeader = header.every(key => teacherKeys.includes(key as keyof Teacher));
         if (!isValidHeader) throw new Error("CSV header does not match expected format.");
 
         const importedTeachers: Teacher[] = rows.slice(1).map(row => {
           const values = row.split(',');
           const teacher = {} as Teacher;
           header.forEach((key, index) => {
-            if (teacherKeys.includes(key)) {
+            if (teacherKeys.includes(key as keyof Teacher)) {
               teacher[key as keyof Teacher] = values[index]?.trim().replace(/"/g, '') || '';
             }
           });
           return teacher;
         });
-        setTeachers(importedTeachers);
+        
+        for (const teacher of importedTeachers) {
+            const id = teacher.id || teacher.email.replace(/[.#$[\]]/g, '_');
+            const teacherRef = ref(db, `teachers/${id}`);
+            await set(teacherRef, teacher);
+        }
+        
         toast({
             title: "Import Successful",
-            description: `${importedTeachers.length} teachers have been imported.`,
+            description: `${importedTeachers.length} teachers have been imported and saved to the database.`,
         });
       } catch (error) {
          toast({
@@ -128,22 +174,28 @@ export function TeachersManager() {
       toast({ variant: 'destructive', title: "No data to export."});
       return;
     }
-    const csvData = convertToCSV(teachers);
+    const csvData = convertToCSV(teachers.map(({ id, ...rest}) => rest));
     downloadFile({ data: csvData, fileName: 'teachers.csv', fileType: 'text/csv' });
   };
-  const clearAll = () => {
-    setTeachers([]);
-    toast({ title: "All teacher data cleared." });
+  const clearAll = async () => {
+    const teachersRef = ref(db, 'teachers');
+    try {
+        await remove(teachersRef);
+        toast({ title: "All teacher data cleared from the database." });
+    } catch (error) {
+       toast({ variant: 'destructive', title: 'Failed to clear teachers.', description: error instanceof Error ? error.message : 'An unknown error occurred.' });
+    }
   };
 
   const renderInputField = (header: string) => {
-    const key = header as keyof Teacher;
+    const key = header as keyof Omit<Teacher, 'id'>;
+    const teacherKey = header as keyof Teacher;
     if (key === 'bio') {
       return (
         <Textarea
           id={`teacher-${header}`}
           name={header}
-          value={newTeacher[header as keyof Teacher]}
+          value={newTeacher[teacherKey]}
           onChange={handleInputChange}
           placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
           className="h-10"
@@ -174,7 +226,7 @@ export function TeachersManager() {
       <Input
         id={`teacher-${header}`}
         name={header}
-        value={newTeacher[header as keyof Teacher]}
+        value={newTeacher[teacherKey]}
         onChange={handleInputChange}
         placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
         type={key === 'dateJoined' ? 'date' : key === 'email' ? 'email' : 'text'}
@@ -187,7 +239,7 @@ export function TeachersManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Teacher Data</CardTitle>
-        <CardDescription>Add, remove, import, and export teacher records for your 'teachers.csv' file.</CardDescription>
+        <CardDescription>Add, remove, import, and export teacher records for your 'teachers.csv' file. Data is synced with Firebase.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
          <div>
@@ -219,21 +271,23 @@ export function TeachersManager() {
                 <Table>
                     <TableHeader className="sticky top-0 bg-secondary">
                         <TableRow>
-                            {teacherHeaders.map(header => <TableHead key={header}>{header}</TableHead>)}
+                            {['id',...teacherHeaders].map(header => <TableHead key={header}>{header}</TableHead>)}
                             <TableHead>Actions</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {teachers.length > 0 ? teachers.map((teacher) => (
+                        {isLoading ? (
+                            <TableRow><TableCell colSpan={teacherHeaders.length + 2} className="text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></TableCell></TableRow>
+                        ) : teachers.length > 0 ? teachers.map((teacher) => (
                         <TableRow key={teacher.id}>
-                            {teacherHeaders.map(header => <TableCell key={header} className="max-w-[150px] truncate">{teacher[header as keyof Teacher]}</TableCell>)}
+                            {[...Object.keys(teacher)].map(header => <TableCell key={header} className="max-w-[150px] truncate">{teacher[header as keyof Teacher]}</TableCell>)}
                             <TableCell>
                                 <Button variant="ghost" size="icon" onClick={() => handleRemoveTeacher(teacher.id)}>
                                     <Trash2 className="h-4 w-4 text-destructive" />
                                 </Button>
                             </TableCell>
                         </TableRow>
-                        )) : <TableRow><TableCell colSpan={teacherHeaders.length + 1} className="text-center">No teachers added yet.</TableCell></TableRow>}
+                        )) : <TableRow><TableCell colSpan={teacherHeaders.length + 2} className="text-center">No teachers found in the database.</TableCell></TableRow>}
                     </TableBody>
                 </Table>
             </div>

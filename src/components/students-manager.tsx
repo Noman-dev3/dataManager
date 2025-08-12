@@ -1,15 +1,17 @@
 "use client";
 
-import { useState, useRef, ChangeEvent, useMemo } from 'react';
+import { useState, useRef, ChangeEvent, useMemo, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, Upload, Download, PlusCircle, XCircle } from 'lucide-react';
+import { Trash2, Upload, Download, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { downloadFile, convertToCSV } from '@/lib/data-utils';
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
+import { db } from '@/lib/firebase';
+import { ref, onValue, set, remove } from 'firebase/database';
 
 interface Student {
   id: string;
@@ -24,8 +26,8 @@ interface Student {
   photoPath: string;
 }
 
-const initialStudentState: Student = {
-    id: '', name: '', gender: '', dateOfBirth: '', className: '', section: '',
+const initialStudentState: Omit<Student, 'id'> = {
+    name: '', gender: '', dateOfBirth: '', className: '', section: '',
     rollNumber: '', parentContact: '', address: '', photoPath: ''
 };
 
@@ -35,41 +37,79 @@ const sectionOptions = ["A", "B", "C", "D"];
 
 export function StudentsManager() {
   const [students, setStudents] = useState<Student[]>([]);
-  const [newStudent, setNewStudent] = useState<Student>(initialStudentState);
+  const [newStudent, setNewStudent] = useState<Omit<Student, 'id'>>(initialStudentState);
+  const [isLoading, setIsLoading] = useState(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
+
+  useEffect(() => {
+    const studentsRef = ref(db, 'students');
+    const unsubscribe = onValue(studentsRef, (snapshot) => {
+      const data = snapshot.val();
+      const loadedStudents: Student[] = data ? Object.entries(data).map(([id, value]) => ({ id, ...(value as Omit<Student, 'id'>) })) : [];
+      setStudents(loadedStudents);
+      setIsLoading(false);
+    }, (error) => {
+      console.error(error);
+      toast({ variant: 'destructive', title: 'Error fetching students', description: error.message });
+      setIsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [toast]);
 
   const handleInputChange = (e: ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target;
     setNewStudent(prev => ({ ...prev, [name]: value }));
   };
 
-   const handleSelectChange = (name: keyof Student) => (value: string) => {
+   const handleSelectChange = (name: keyof Omit<Student, 'id'>) => (value: string) => {
     setNewStudent(prev => ({ ...prev, [name]: value }));
   };
 
-  const handleAddStudent = () => {
-    if (!newStudent.id || !newStudent.name || !newStudent.className || !newStudent.rollNumber) {
+  const handleAddStudent = async () => {
+    if (!newStudent.name || !newStudent.className || !newStudent.rollNumber) {
       toast({
         variant: "destructive",
         title: "Missing Fields",
-        description: "Please fill in at least ID, Name, Class Name, and Roll Number.",
+        description: "Please fill in at least Name, Class Name, and Roll Number.",
       });
       return;
     }
-    setStudents(prev => [...prev, newStudent]);
-    setNewStudent(initialStudentState);
-    toast({
-      title: "Student Added",
-      description: `${newStudent.name} has been added to the list.`,
-    });
+    
+    const id = newStudent.rollNumber || `${Date.now()}`; // Use roll number as ID or fallback
+    const studentRef = ref(db, `students/${id}`);
+
+    try {
+      await set(studentRef, {...newStudent, id});
+      setNewStudent(initialStudentState);
+      toast({
+        title: "Student Added",
+        description: `${newStudent.name} has been added to the database.`,
+      });
+    } catch (error) {
+       toast({
+        variant: "destructive",
+        title: "Failed to add student",
+        description: error instanceof Error ? error.message : "An unknown error occurred.",
+      });
+    }
   };
 
-  const handleRemoveStudent = (id: string) => {
-    setStudents(prev => prev.filter(s => s.id !== id));
-    toast({
-      title: "Student Removed",
-    });
+  const handleRemoveStudent = async (id: string) => {
+    const studentRef = ref(db, `students/${id}`);
+    try {
+        await remove(studentRef);
+        toast({
+          title: "Student Removed",
+        });
+    } catch(error) {
+        toast({
+            variant: "destructive",
+            title: "Failed to remove student",
+            description: error instanceof Error ? error.message : "An unknown error occurred.",
+        });
+    }
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -77,31 +117,36 @@ export function StudentsManager() {
     if (!file) return;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const text = event.target?.result as string;
         const rows = text.split('\n').filter(row => row.trim() !== '');
         if (rows.length < 2) throw new Error("CSV has no data rows.");
         
         const header = rows[0].split(',').map(h => h.trim().replace(/"/g, ''));
-        const studentKeys = Object.keys(initialStudentState);
-        const isValidHeader = studentKeys.every(key => header.includes(key));
+        const studentKeys: (keyof Student)[] = ['id', 'name', 'gender', 'dateOfBirth', 'className', 'section', 'rollNumber', 'parentContact', 'address', 'photoPath'];
+        const isValidHeader = header.every(key => studentKeys.includes(key as keyof Student));
         if (!isValidHeader) throw new Error("CSV header does not match expected format.");
 
         const importedStudents: Student[] = rows.slice(1).map(row => {
           const values = row.split(',');
           const student = {} as Student;
           header.forEach((key, index) => {
-            if (studentKeys.includes(key)) {
+            if (studentKeys.includes(key as keyof Student)) {
               student[key as keyof Student] = values[index]?.trim().replace(/"/g, '') || '';
             }
           });
           return student;
         });
-        setStudents(importedStudents);
+        
+        for (const student of importedStudents) {
+          const studentRef = ref(db, `students/${student.id}`);
+          await set(studentRef, student);
+        }
+
         toast({
             title: "Import Successful",
-            description: `${importedStudents.length} students have been imported.`,
+            description: `${importedStudents.length} students have been imported and saved to the database.`,
         });
       } catch (error) {
         toast({
@@ -114,7 +159,7 @@ export function StudentsManager() {
     reader.readAsText(file);
     if(fileInputRef.current) fileInputRef.current.value = "";
   };
-
+  
   const studentHeaders = useMemo(() => Object.keys(initialStudentState), []);
 
   const triggerImport = () => fileInputRef.current?.click();
@@ -123,16 +168,22 @@ export function StudentsManager() {
       toast({ variant: 'destructive', title: "No data to export."});
       return;
     }
-    const csvData = convertToCSV(students);
+    const csvData = convertToCSV(students.map(({id, ...rest}) => rest)); // Export without DB id
     downloadFile({ data: csvData, fileName: 'students.csv', fileType: 'text/csv' });
   };
-  const clearAll = () => {
-    setStudents([]);
-    toast({ title: "All student data cleared." });
+  const clearAll = async () => {
+    const studentsRef = ref(db, 'students');
+    try {
+        await remove(studentsRef);
+        toast({ title: "All student data cleared from the database." });
+    } catch(error) {
+        toast({ variant: 'destructive', title: 'Failed to clear students', description: error instanceof Error ? error.message : "An unknown error occurred." });
+    }
   };
   
   const renderInputField = (header: string) => {
-    const key = header as keyof Student;
+    const key = header as keyof Omit<Student, 'id'>;
+    const studentKey = header as keyof Student;
     if (key === 'className') {
       return (
         <Select name={key} value={newStudent[key]} onValueChange={handleSelectChange(key)}>
@@ -167,7 +218,7 @@ export function StudentsManager() {
         <Input
             id={`student-${header}`}
             name={header}
-            value={newStudent[header as keyof Student]}
+            value={newStudent[studentKey as keyof Omit<Student, 'id'>]}
             onChange={handleInputChange}
             placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
             type={header === 'dateOfBirth' ? 'date' : 'text'}
@@ -179,7 +230,7 @@ export function StudentsManager() {
     <Card className="shadow-lg">
       <CardHeader>
         <CardTitle>Manage Student Data</CardTitle>
-        <CardDescription>Add, remove, import, and export student records for your 'students.csv' file.</CardDescription>
+        <CardDescription>Add, remove, import, and export student records for your 'students.csv' file. Data is synced with Firebase.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-8">
         <div>
@@ -211,21 +262,23 @@ export function StudentsManager() {
                 <Table>
                     <TableHeader className="sticky top-0 bg-secondary">
                         <TableRow>
-                            {studentHeaders.map(header => <TableHead key={header}>{header}</TableHead>)}
+                            {['id', ...studentHeaders].map(header => <TableHead key={header}>{header}</TableHead>)}
                             <TableHead>Actions</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
-                        {students.length > 0 ? students.map((student) => (
+                         {isLoading ? (
+                            <TableRow><TableCell colSpan={studentHeaders.length + 2} className="text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></TableCell></TableRow>
+                         ) : students.length > 0 ? students.map((student) => (
                         <TableRow key={student.id}>
-                            {studentHeaders.map(header => <TableCell key={header}>{student[header as keyof Student]}</TableCell>)}
+                            {['id', ...studentHeaders].map(header => <TableCell key={header}>{student[header as keyof Student]}</TableCell>)}
                             <TableCell>
                                 <Button variant="ghost" size="icon" onClick={() => handleRemoveStudent(student.id)}>
                                     <Trash2 className="h-4 w-4 text-destructive" />
                                 </Button>
                             </TableCell>
                         </TableRow>
-                        )) : <TableRow><TableCell colSpan={studentHeaders.length + 1} className="text-center">No students added yet.</TableCell></TableRow>}
+                        )) : <TableRow><TableCell colSpan={studentHeaders.length + 2} className="text-center">No students found in the database.</TableCell></TableRow>}
                     </TableBody>
                 </Table>
             </div>
