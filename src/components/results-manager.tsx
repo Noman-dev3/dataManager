@@ -20,6 +20,7 @@ interface Subjects {
 interface Result {
   id: string; // Unique ID for list rendering
   student_name: string;
+  student_id: string;
   roll_number: string;
   class: string;
   session: string;
@@ -33,9 +34,10 @@ interface Result {
 
 // Copied from student-manager, should be in a shared types file
 interface Student {
-  id: string; // Using RollNumber as ID
+  id: string;
   Name: string;
   Class: string;
+  RollNumber: string;
 }
 
 const currentYear = new Date().getFullYear();
@@ -164,8 +166,9 @@ export function ResultsManager() {
     const id = `${selectedStudent.id}-${session.split('-')[0]}`;
 
     const newResult: Omit<Result, 'id'> = {
+      student_id: selectedStudent.id,
       student_name: selectedStudent.Name,
-      roll_number: selectedStudent.id,
+      roll_number: selectedStudent.RollNumber,
       class: selectedStudent.Class,
       session: session,
       subjects,
@@ -260,7 +263,7 @@ export function ResultsManager() {
                       <SelectTrigger id="student"><SelectValue placeholder="Select student..." /></SelectTrigger>
                       <SelectContent>
                           {filteredStudents.length > 0 ? 
-                            filteredStudents.map(s => <SelectItem key={s.id} value={s.id}>{s.Name} (ID: {s.id})</SelectItem>)
+                            filteredStudents.map(s => <SelectItem key={s.id} value={s.id}>{s.Name} (Roll No: {s.RollNumber})</SelectItem>)
                             : <SelectItem value="none" disabled>No students in this class</SelectItem>
                           }
                       </SelectContent>
@@ -359,3 +362,5 @@ export function ResultsManager() {
     </Card>
   );
 }
+
+    

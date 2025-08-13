@@ -10,10 +10,11 @@ import { Trash2, PlusCircle, XCircle, Loader2 } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { db } from '@/lib/firebase';
-import { ref, onValue, set, remove } from 'firebase/database';
+import { ref, onValue, set, remove, push } from 'firebase/database';
 
 interface Student {
-  id: string; // Using RollNumber as ID
+  id: string;
+  RollNumber: string;
   Name: string;
   Gender: string;
   Date_Added: string;
@@ -25,6 +26,7 @@ interface Student {
 }
 
 const initialStudentState: Omit<Student, 'id' | 'Date_Added'> = {
+    RollNumber: '',
     Name: '', 
     Gender: 'Male', 
     Class: '', 
@@ -41,7 +43,6 @@ const sectionOptions = ["A", "B", "C", "D"];
 export function StudentsManager() {
   const [students, setStudents] = useState<Student[]>([]);
   const [newStudent, setNewStudent] = useState<Omit<Student, 'id' | 'Date_Added'>>(initialStudentState);
-  const [rollNumber, setRollNumber] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const { toast } = useToast();
 
@@ -71,7 +72,7 @@ export function StudentsManager() {
   };
 
   const handleAddStudent = async () => {
-    if (!newStudent.Name || !newStudent.Class || !rollNumber) {
+    if (!newStudent.Name || !newStudent.Class || !newStudent.RollNumber) {
       toast({
         variant: "destructive",
         title: "Missing Fields",
@@ -80,8 +81,8 @@ export function StudentsManager() {
       return;
     }
     
-    const id = rollNumber;
-    const studentRef = ref(db, `students/${id}`);
+    const studentsListRef = ref(db, 'students');
+    const newStudentRef = push(studentsListRef);
 
     const studentToAdd: Omit<Student, 'id'> = {
         ...newStudent,
@@ -89,9 +90,8 @@ export function StudentsManager() {
     }
 
     try {
-      await set(studentRef, studentToAdd);
+      await set(newStudentRef, studentToAdd);
       setNewStudent(initialStudentState);
-      setRollNumber('');
       toast({
         title: "Student Added",
         description: `${newStudent.Name} has been added to the database.`,
@@ -121,7 +121,7 @@ export function StudentsManager() {
     }
   };
   
-  const studentHeaders = ['Name', 'Gender', 'Class', 'Section', 'Contact', 'Address', 'Fee_Slip_Path'];
+  const studentHeaders = ['RollNumber', 'Name', 'Gender', 'Class', 'Section', 'Contact', 'Address', 'Fee_Slip_Path'];
 
   const clearAll = async () => {
     const studentsRef = ref(db, 'students');
@@ -172,7 +172,7 @@ export function StudentsManager() {
             value={newStudent[key as keyof typeof newStudent]}
             onChange={handleInputChange}
             placeholder={header.replace(/_/g, ' ')}
-            type={'text'}
+            type={key === 'RollNumber' ? 'number' : 'text'}
         />
     )
   }
@@ -187,10 +187,6 @@ export function StudentsManager() {
         <div>
           <h3 className="text-lg font-semibold mb-4">Add New Student</h3>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="space-y-2">
-                <Label htmlFor="student-rollNumber">Roll Number</Label>
-                <Input id="student-rollNumber" name="rollNumber" value={rollNumber} onChange={(e) => setRollNumber(e.target.value)} placeholder="Roll Number" />
-            </div>
             {studentHeaders.map(header => (
               <div key={header} className="space-y-2">
                 <Label htmlFor={`student-${header}`}>{header.replace(/_/g, ' ')}</Label>
@@ -214,7 +210,7 @@ export function StudentsManager() {
                 <Table>
                     <TableHeader className="sticky top-0 bg-secondary">
                         <TableRow>
-                            <TableHead>RollNumber</TableHead>
+                            <TableHead>ID</TableHead>
                             {studentHeaders.map(header => <TableHead key={header}>{header.replace(/_/g, ' ')}</TableHead>)}
                             <TableHead>Date Added</TableHead>
                             <TableHead>Actions</TableHead>
@@ -225,7 +221,7 @@ export function StudentsManager() {
                             <TableRow><TableCell colSpan={studentHeaders.length + 3} className="text-center"><Loader2 className="mx-auto h-8 w-8 animate-spin" /></TableCell></TableRow>
                          ) : students.length > 0 ? students.map((student) => (
                         <TableRow key={student.id}>
-                            <TableCell>{student.id}</TableCell>
+                            <TableCell className="max-w-[100px] truncate" title={student.id}>{student.id}</TableCell>
                             {studentHeaders.map(header => <TableCell key={header}>{student[header as keyof Student]}</TableCell>)}
                             <TableCell>{student.Date_Added}</TableCell>
                             <TableCell>
@@ -243,3 +239,5 @@ export function StudentsManager() {
     </Card>
   );
 }
+
+    
