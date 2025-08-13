@@ -156,7 +156,7 @@ export function TeachersManager() {
       <Input
         id={`teacher-${header}`}
         name={header}
-        value={newTeacher[key]}
+        value={newTeacher[key as keyof typeof newTeacher]}
         onChange={handleInputChange}
         placeholder={header.replace(/([A-Z])/g, ' $1').trim()}
         type={key === 'dateJoined' ? 'date' : 'text'}
