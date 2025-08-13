@@ -9,8 +9,9 @@ import { StudentsManager } from '@/components/students-manager';
 import { TeachersManager } from '@/components/teachers-manager';
 import { ResultsManager } from '@/components/results-manager';
 import { AiSuggester } from '@/components/ai-suggester';
+import { TimetableManager } from '@/components/timetable-manager';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Users, User, BookOpen, BrainCircuit, Loader2 } from 'lucide-react';
+import { Users, User, BookOpen, BrainCircuit, Loader2, CalendarClock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
 export default function Home() {
@@ -59,10 +60,11 @@ export default function Home() {
         <div className="flex justify-between items-center mb-6">
           <Tabs defaultValue="students" className="w-full">
             <div className="flex justify-between items-center mb-6">
-              <TabsList className="grid grid-cols-2 md:grid-cols-4 gap-2 bg-secondary/50">
+              <TabsList className="grid grid-cols-2 md:grid-cols-5 gap-2 bg-secondary/50">
                 <TabsTrigger value="students"><Users className="mr-2 h-4 w-4" />Students</TabsTrigger>
                 <TabsTrigger value="teachers"><User className="mr-2 h-4 w-4" />Teachers</TabsTrigger>
                 <TabsTrigger value="results"><BookOpen className="mr-2 h-4 w-4" />Results</TabsTrigger>
+                <TabsTrigger value="timetable"><CalendarClock className="mr-2 h-4 w-4" />Timetable</TabsTrigger>
                 <TabsTrigger value="ai-suggester"><BrainCircuit className="mr-2 h-4 w-4" />AI Suggester</TabsTrigger>
               </TabsList>
               <Button onClick={handleSignOut} variant="outline">Sign Out</Button>
@@ -75,6 +77,9 @@ export default function Home() {
             </TabsContent>
             <TabsContent value="results">
               <ResultsManager />
+            </TabsContent>
+            <TabsContent value="timetable">
+              <TimetableManager />
             </TabsContent>
             <TabsContent value="ai-suggester">
               <AiSuggester />
