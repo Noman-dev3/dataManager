@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, ChangeEvent, useEffect } from 'react';
+import { useState, useRef, ChangeEvent, useEffect, useMemo } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,30 +31,54 @@ interface Result {
   date_created: string;
 }
 
+// Copied from student-manager, should be in a shared types file
+interface Student {
+  id: string; // Using RollNumber as ID
+  Name: string;
+  Class: string;
+}
+
 const currentYear = new Date().getFullYear();
 const sessionOptions = Array.from({ length: 5 }, (_, i) => `${currentYear - i}-${currentYear - i + 1}`);
 const classOptions = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th", "9th", "10th", "11th", "12th"];
 
 
-const initialStudentInfo = {
-  student_name: '',
-  roll_number: '',
-  class: '',
-  session: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
-  max_marks: 100,
-};
-
-
 export function ResultsManager() {
   const [results, setResults] = useState<Result[]>([]);
-  const [studentInfo, setStudentInfo] = useState(initialStudentInfo);
+  const [allStudents, setAllStudents] = useState<Student[]>([]);
+  const [filteredStudents, setFilteredStudents] = useState<Student[]>([]);
+
+  const [selectedClass, setSelectedClass] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState('');
+  const [session, setSession] = useState(`${new Date().getFullYear()}-${new Date().getFullYear() + 1}`);
+  const [maxMarks, setMaxMarks] = useState(100);
+
   const [subjects, setSubjects] = useState<Subjects>({ Mathematics: 0 });
   const [customSubject, setCustomSubject] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [isStudentsLoading, setIsStudentsLoading] = useState(true);
   
   const [previewData, setPreviewData] = useState('[]');
   const { toast } = useToast();
 
+  // Fetch all students
+  useEffect(() => {
+    const studentsRef = ref(db, 'students');
+    const unsubscribe = onValue(studentsRef, (snapshot) => {
+      const data = snapshot.val();
+      const loadedStudents: Student[] = data ? Object.entries(data).map(([id, value]) => ({ id, ...(value as Omit<Student, 'id'>) })) : [];
+      setAllStudents(loadedStudents);
+      setIsStudentsLoading(false);
+    }, (error) => {
+      console.error(error);
+      toast({ variant: 'destructive', title: 'Error fetching students', description: error.message });
+      setIsStudentsLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [toast]);
+
+  // Fetch all results
   useEffect(() => {
     const resultsRef = ref(db, 'results');
     const unsubscribe = onValue(resultsRef, (snapshot) => {
@@ -71,14 +95,15 @@ export function ResultsManager() {
     return () => unsubscribe();
   }, [toast]);
 
-  const handleStudentInfoChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const { name, value } = e.target;
-    setStudentInfo(prev => ({ ...prev, [name]: value }));
-  };
-
-  const handleSelectChange = (name: 'class' | 'session') => (value: string) => {
-    setStudentInfo(prev => ({ ...prev, [name]: value }));
-  };
+  // Filter students when class changes
+  useEffect(() => {
+      if (selectedClass) {
+          setFilteredStudents(allStudents.filter(s => s.Class === selectedClass));
+      } else {
+          setFilteredStudents([]);
+      }
+      setSelectedStudentId(''); // Reset student selection
+  }, [selectedClass, allStudents]);
   
   const handleSubjectMarkChange = (subjectName: string, value: string) => {
     const marks = parseInt(value, 10);
@@ -100,7 +125,7 @@ export function ResultsManager() {
     setSubjects(newSubjects);
   }
 
-  const calculateResult = (currentSubjects: Subjects, maxMarksPerSubject: number): Pick<Result, 'total_marks' | 'percentage' | 'grade'> => {
+  const calculateResult = (currentSubjects: Subjects, maxMarksPerSubject: number): Pick<Result, 'total_marks' | 'percentage' | 'grade' | 'max_marks'> => {
       const subjectValues = Object.values(currentSubjects);
       const total_marks = subjectValues.reduce((sum, mark) => sum + mark, 0);
       const max_marks = subjectValues.length * maxMarksPerSubject;
@@ -114,15 +139,17 @@ export function ResultsManager() {
       else if (percentage >= 50) grade = 'D';
       else if (percentage >= 40) grade = 'E';
 
-      return { total_marks, percentage, grade };
+      return { total_marks, max_marks, percentage, grade };
   }
 
   const handleAddResult = async () => {
-    if (!studentInfo.student_name || !studentInfo.roll_number || !studentInfo.class) {
+    const selectedStudent = allStudents.find(s => s.id === selectedStudentId);
+
+    if (!selectedStudent) {
       toast({
         variant: "destructive",
         title: "Missing Fields",
-        description: "Please fill in student name, roll number, and class.",
+        description: "Please select a class and a student.",
       });
       return;
     }
@@ -132,14 +159,18 @@ export function ResultsManager() {
         return;
     }
 
-    const { total_marks, percentage, grade } = calculateResult(subjects, Number(studentInfo.max_marks) || 100);
+    const { total_marks, percentage, grade, max_marks: calculatedMaxMarks } = calculateResult(subjects, Number(maxMarks) || 100);
 
-    const id = `${studentInfo.roll_number}-${studentInfo.session.split('-')[0]}`;
+    const id = `${selectedStudent.id}-${session.split('-')[0]}`;
 
     const newResult: Omit<Result, 'id'> = {
-      ...studentInfo,
+      student_name: selectedStudent.Name,
+      roll_number: selectedStudent.id,
+      class: selectedStudent.Class,
+      session: session,
       subjects,
-      max_marks: Object.keys(subjects).length * (Number(studentInfo.max_marks) || 100),
+      total_marks,
+      max_marks: calculatedMaxMarks,
       percentage,
       grade,
       date_created: new Date().toISOString(),
@@ -149,7 +180,8 @@ export function ResultsManager() {
     try {
         await set(resultRef, newResult);
         // Reset form
-        setStudentInfo(initialStudentInfo);
+        setSelectedClass('');
+        setSelectedStudentId('');
         setSubjects({ Mathematics: 0 });
 
         toast({
@@ -210,41 +242,47 @@ export function ResultsManager() {
       <CardContent className="space-y-8">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           <div className="space-y-6">
-            <h3 className="text-lg font-semibold">Student Information</h3>
+            <h3 className="text-lg font-semibold">Create Report Card</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                  <Label htmlFor="student_name">Student Name</Label>
-                  <Input id="student_name" name="student_name" value={studentInfo.student_name} onChange={handleStudentInfoChange} />
-              </div>
-              <div className="space-y-2">
-                  <Label htmlFor="roll_number">Roll Number</Label>
-                  <Input id="roll_number" name="roll_number" value={studentInfo.roll_number} onChange={handleStudentInfoChange} />
-              </div>
-              <div className="space-y-2">
+               <div className="space-y-2">
                   <Label htmlFor="class">Class</Label>
-                  <Select name="class" value={studentInfo.class} onValueChange={handleSelectChange('class')}>
+                  <Select name="class" value={selectedClass} onValueChange={setSelectedClass}>
                       <SelectTrigger id="class"><SelectValue placeholder="Select class..." /></SelectTrigger>
                       <SelectContent>
-                          {classOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                          {isStudentsLoading ? <SelectItem value="loading" disabled>Loading classes...</SelectItem> 
+                          : classOptions.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                      </SelectContent>
+                  </Select>
+              </div>
+              <div className="space-y-2">
+                  <Label htmlFor="student">Student</Label>
+                  <Select name="student" value={selectedStudentId} onValueChange={setSelectedStudentId} disabled={!selectedClass || filteredStudents.length === 0}>
+                      <SelectTrigger id="student"><SelectValue placeholder="Select student..." /></SelectTrigger>
+                      <SelectContent>
+                          {filteredStudents.length > 0 ? 
+                            filteredStudents.map(s => <SelectItem key={s.id} value={s.id}>{s.Name} (ID: {s.id})</SelectItem>)
+                            : <SelectItem value="none" disabled>No students in this class</SelectItem>
+                          }
                       </SelectContent>
                   </Select>
               </div>
               <div className="space-y-2">
                   <Label htmlFor="session">Session</Label>
-                   <Select name="session" value={studentInfo.session} onValueChange={handleSelectChange('session')}>
+                   <Select name="session" value={session} onValueChange={setSession}>
                       <SelectTrigger id="session"><SelectValue placeholder="Select session..." /></SelectTrigger>
                       <SelectContent>
                           {sessionOptions.map(s => <SelectItem key={s} value={s}>{s}</SelectItem>)}
                       </SelectContent>
                   </Select>
               </div>
+               <div className="space-y-2">
+                  <Label htmlFor="max_marks">Max Marks per Subject</Label>
+                  <Input id="max_marks" name="max_marks" type="number" value={maxMarks} onChange={(e) => setMaxMarks(Number(e.target.value))} />
+                </div>
             </div>
             
             <h3 className="text-lg font-semibold">Subjects & Marks</h3>
-            <div className="space-y-2">
-              <Label htmlFor="max_marks">Max Marks per Subject</Label>
-              <Input id="max_marks" name="max_marks" type="number" value={studentInfo.max_marks} onChange={handleStudentInfoChange} />
-            </div>
+            
             <div className="space-y-4">
               {Object.entries(subjects).map(([subject, marks]) => (
                 <div key={subject} className="flex items-center gap-2">
