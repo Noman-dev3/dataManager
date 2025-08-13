@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Trash2, PlusCircle, XCircle, Loader2, CalendarView } from 'lucide-react';
+import { Trash2, PlusCircle, XCircle, Loader2, CalendarClock } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
@@ -143,14 +143,14 @@ export function TeachersManager() {
       );
     }
     if (key === 'department') {
-        return (
-            <Select name={key} value={newTeacher[key]} onValueChange={handleSelectChange(key)}>
-                <SelectTrigger id={`teacher-${key}`}><SelectValue placeholder="Select department..." /></SelectValue>
-                <SelectContent>
-                    {departmentOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
-                </SelectContent>
-            </Select>
-        );
+      return (
+        <Select name={key} value={newTeacher[key]} onValueChange={handleSelectChange(key)}>
+            <SelectTrigger id={`teacher-${key}`}><SelectValue placeholder="Select department..." /></SelectTrigger>
+            <SelectContent>
+                {departmentOptions.map(d => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+            </SelectContent>
+        </Select>
+      );
     }
     return (
       <Input
@@ -219,7 +219,7 @@ export function TeachersManager() {
                               <TableCell>
                                   <div className='flex gap-2'>
                                       <Button variant="ghost" size="icon" onClick={() => setViewingTeacher(teacher)}>
-                                          <CalendarView className="h-4 w-4 text-primary" />
+                                          <CalendarClock className="h-4 w-4 text-primary" />
                                       </Button>
                                       <Button variant="ghost" size="icon" onClick={() => handleRemoveTeacher(teacher.id)}>
                                           <Trash2 className="h-4 w-4 text-destructive" />

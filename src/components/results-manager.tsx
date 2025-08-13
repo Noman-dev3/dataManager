@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Textarea } from './ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select';
 import { db } from '@/lib/firebase';
-import { ref, onValue, set, remove } from 'firebase/database';
+import { ref, onValue, set, remove, push } from 'firebase/database';
 
 interface Subjects {
   [key: string]: number;
@@ -163,7 +163,8 @@ export function ResultsManager() {
 
     const { total_marks, percentage, grade, max_marks: calculatedMaxMarks } = calculateResult(subjects, Number(maxMarks) || 100);
 
-    const id = `${selectedStudent.id}-${session.split('-')[0]}`;
+    const resultsListRef = ref(db, 'results');
+    const newResultRef = push(resultsListRef);
 
     const newResult: Omit<Result, 'id'> = {
       student_id: selectedStudent.id,
@@ -179,9 +180,8 @@ export function ResultsManager() {
       date_created: new Date().toISOString(),
     };
     
-    const resultRef = ref(db, `results/${id}`);
     try {
-        await set(resultRef, newResult);
+        await set(newResultRef, newResult);
         // Reset form
         setSelectedClass('');
         setSelectedStudentId('');
@@ -362,5 +362,3 @@ export function ResultsManager() {
     </Card>
   );
 }
-
-    
